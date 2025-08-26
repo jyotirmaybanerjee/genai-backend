@@ -1,0 +1,78 @@
+# OS junk
+.DS_Store
+**/.DS_Store
+Thumbs.db
+
+# Python bytecode and cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+.python-version
+
+# Package/build artifacts
+build/
+dist/
+.eggs/
+*.egg-info/
+*.egg
+wheels/
+share/python-wheels/
+pip-wheel-metadata/
+
+# Installer logs
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Unit test / coverage reports
+.coverage
+.coverage.*
+htmlcov/
+.coverage.xml
+coverage.xml
+.pytest_cache/
+.pyre/
+.hypothesis/
+
+# Type checker / linters
+.mypy_cache/
+.ruff_cache/
+.pyright/
+
+# Caches
+.cache/
+
+# Logs
+logs/
+*.log
+
+# Notebooks
+.ipynb_checkpoints/
+
+# Editors/IDEs
+.vscode/
+.idea/
+*.iml
+
+# dotenv
+.env
+.env.*
+!.env.example
+
+# Node (if present in workspace)
+node_modules/
+
+# Docker
+*.pid
+
+# Generated API docs/schemas
+openapi.json
+swagger.json
+
+# Local files
+*.local
