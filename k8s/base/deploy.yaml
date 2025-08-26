@@ -1,0 +1,47 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: autoai-backend
+  namespace: autoai
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: autoai-backend
+  template:
+    metadata:
+      labels:
+        app: autoai-backend
+    spec:
+      containers:
+        - name: app
+          image: ghcr.io/your-org/autoai-backend:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: autoai-config
+            - secretRef:
+                name: autoai-secrets
+          readinessProbe:
+            httpGet:
+              path: /readiness
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 2
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 2
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"

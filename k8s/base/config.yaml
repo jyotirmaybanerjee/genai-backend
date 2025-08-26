@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: autoai-config
+  namespace: autoai
+data:
+  ENVIRONMENT: "production"
+  LOG_LEVEL: "INFO"
+  CORS_ORIGINS: "https://your-frontend.example"
+  RATE_LIMIT_DEFAULT: "60/minute"
+  ENABLE_METRICS: "true"
+  PROTECT_METRICS: "true"

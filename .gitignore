@@ -76,3 +76,12 @@ swagger.json
 
 # Local files
 *.local
+
+# Kubernetes manifests (optional - if generated)
+*.kubeconfig
+**/k8s-temp/**
+
+# Helm (optional)
+charts/**/charts/**
+charts/**/tmp/**
+charts/**/Chart.lock

@@ -157,7 +157,7 @@ x-api-key: <one of API_KEYS>
 ## 🧪 Testing
 
 ```bash
-pytest
+pytest -q
 ```
 
 ## 🧹 Linting & Type Checking
@@ -176,14 +176,39 @@ pre-commit install
 pre-commit run -a
 ```
 
-### Fix
-```bash
-ruff check . --fix && ruff format .
-```
-
 ## 🏗️ CI
 
 GitHub Actions workflow at `.github/workflows/ci.yml` runs lint, type-check, and tests on push/PR to `main`.
+
+## ☸️ Kubernetes Deployment
+
+1. Build and push an image
+```bash
+docker build -t ghcr.io/your-org/autoai-backend:1.0.0 .
+docker push ghcr.io/your-org/autoai-backend:1.0.0
+```
+
+2. Prepare manifests (edit values first)
+- `secret.yaml`: API keys and auth keys
+- `config.yaml`: non-sensitive env (ENVIRONMENT, LOG_LEVEL, CORS, rate limits, metrics flags)
+- `deploy.yaml`: Deployment + Service (probes, resources)
+- `hpa.yaml`: Horizontal Pod Autoscaler (optional)
+- `ingress.yaml`: Ingress with TLS
+
+3. Apply
+```bash
+kubectl apply -f secret.yaml
+kubectl apply -f config.yaml
+kubectl apply -f deploy.yaml
+kubectl apply -f hpa.yaml      # optional
+kubectl apply -f ingress.yaml  # if using ingress
+```
+
+4. Access
+- Service exposes port 80 → container 8000
+- Probes: `/health`, `/readiness`
+- Protected endpoints require `x-api-key` header (`API_KEYS`)
+- Protected docs: `/docs`, `/openapi.json` (production only)
 
 ## 🧭 Tips
 
