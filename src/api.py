@@ -6,14 +6,34 @@ import logging
 
 from src.config import settings
 from src.service import AutoAIService
-from src.utils import setup_logging, process_uploaded_images, validate_prompt, run_with_timeout
+from src.utils import setup_logging, process_uploaded_images, validate_prompt
 from src.models import (
     GenerateRequest, GenerateResponse, RecipeRequest, RecipeResponse,
     TravelPlanRequest, ModelSelectionRequest, ErrorResponse, HealthResponse
 )
 
+# New: Rate limiting and metrics
+from slowapi import Limiter
+from slowapi.util import get_remote_address
+from slowapi.errors import RateLimitExceeded
+from fastapi import Request
+from prometheus_fastapi_instrumentator import Instrumentator
+
+# New: Sentry
+import sentry_sdk
+
 # Setup logging
 logger = setup_logging()
+
+# Initialize Sentry (only if DSN provided)
+if settings.sentry_dsn:
+    sentry_sdk.init(
+        dsn=settings.sentry_dsn,
+        traces_sample_rate=settings.sentry_traces_sample_rate,
+        profiles_sample_rate=settings.sentry_profiles_sample_rate,
+        environment=settings.environment,
+        enable_tracing=settings.sentry_traces_sample_rate > 0,
+    )
 
 # Initialize FastAPI app with configuration
 app = FastAPI(
@@ -34,6 +54,79 @@ app.add_middleware(
     allow_headers=settings.cors_allow_headers,
 )
 
+# New: Limiter setup
+limiter = Limiter(key_func=get_remote_address, default_limits=[settings.rate_limit_default])
+app.state.limiter = limiter
+
+@app.exception_handler(RateLimitExceeded)
+async def rate_limit_handler(request: Request, exc: RateLimitExceeded):
+    return JSONResponse(status_code=429, content={"error": "Too Many Requests"})
+
+# New: API key auth dependency
+from fastapi import Security
+from fastapi.security.api_key import APIKeyHeader
+
+_api_key_header = APIKeyHeader(name=settings.api_key_header_name, auto_error=False)
+
+def verify_api_key(api_key: Optional[str] = Security(_api_key_header)) -> str:
+    if not settings.api_keys:
+        # If no keys configured, allow in non-production for convenience
+        if settings.environment.lower() == "production":
+            raise HTTPException(status_code=401, detail="API key required")
+        return "anonymous"
+    if not api_key or api_key not in settings.api_keys:
+        raise HTTPException(status_code=401, detail="Invalid API key")
+    return api_key
+
+# New: Metrics (moved here after verify_api_key)
+if settings.enable_metrics:
+    Instrumentator().instrument(app).expose(app)
+
+    if settings.protect_metrics:
+        from fastapi.routing import APIRoute
+        from starlette.responses import PlainTextResponse
+
+        # Re-register /metrics with API key protection
+        metrics_route = next((r for r in app.routes if isinstance(r, APIRoute) and r.path == "/metrics"), None)
+        if metrics_route:
+            app.router.routes.remove(metrics_route)
+
+        @app.get("/metrics")
+        async def protected_metrics(api_key: str = Depends(verify_api_key)):
+            from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
+            data = generate_latest()  # type: ignore
+            return PlainTextResponse(data, media_type=CONTENT_TYPE_LATEST)
+
+# Protect OpenAPI schema in production
+from fastapi.routing import APIRoute
+if settings.environment.lower() == "production":
+    openapi_route = next((r for r in app.routes if isinstance(r, APIRoute) and r.path == "/openapi.json"), None)
+    if openapi_route:
+        app.router.routes.remove(openapi_route)
+
+    @app.get("/openapi.json")
+    async def protected_openapi(api_key: str = Depends(verify_api_key)):
+        return JSONResponse(app.openapi())
+
+    # Protect Swagger UI and ReDoc
+    from fastapi.openapi.docs import get_swagger_ui_html, get_redoc_html
+
+    docs_route = next((r for r in app.routes if isinstance(r, APIRoute) and r.path == "/docs"), None)
+    if docs_route:
+        app.router.routes.remove(docs_route)
+
+    redoc_route = next((r for r in app.routes if isinstance(r, APIRoute) and r.path == "/redoc"), None)
+    if redoc_route:
+        app.router.routes.remove(redoc_route)
+
+    @app.get("/docs")
+    async def protected_swagger_ui(api_key: str = Depends(verify_api_key)):
+        return get_swagger_ui_html(openapi_url="/openapi.json", title=f"{settings.api_title} - Swagger UI")
+
+    @app.get("/redoc")
+    async def protected_redoc(api_key: str = Depends(verify_api_key)):
+        return get_redoc_html(openapi_url="/openapi.json", title=f"{settings.api_title} - ReDoc")
+
 @app.exception_handler(Exception)
 async def global_exception_handler(request, exc):
     """Global exception handler for unhandled errors."""
@@ -47,9 +140,12 @@ async def global_exception_handler(request, exc):
     )
 
 @app.post("/generate/", response_model=GenerateResponse)
+@limiter.limit(settings.rate_limit_default)
 async def generate(
+    request: Request,
     prompt: str = Form(..., description="Text prompt for generation"),
-    images: Optional[List[UploadFile]] = File(None, description="Optional images for multimodal generation")
+    images: Optional[List[UploadFile]] = File(None, description="Optional images for multimodal generation"),
+    api_key: str = Depends(verify_api_key)
 ):
     """
     Generate content based on text prompt and optional images.
@@ -104,7 +200,8 @@ async def generate(
         )
 
 @app.post("/generate_recipe_with_image", response_model=RecipeResponse)
-async def generate_recipe_with_image(request: RecipeRequest):
+@limiter.limit(settings.rate_limit_default)
+async def generate_recipe_with_image(request: Request, request_body: RecipeRequest, api_key: str = Depends(verify_api_key)):
     """
     Generate recipes based on ingredients with image search.
     
@@ -112,10 +209,10 @@ async def generate_recipe_with_image(request: RecipeRequest):
     """
     try:
         # Validate prompt
-        validate_prompt(request.prompt)
+        validate_prompt(request_body.prompt)
         
         # Generate recipe (this is a sync method, no need to await)
-        result = service.generate_recipe_with_image(request.prompt)
+        result = service.generate_recipe_with_image(request_body.prompt)
         
         if result.get("type") == "recipe_response":
             return RecipeResponse(**result)
@@ -136,7 +233,8 @@ async def generate_recipe_with_image(request: RecipeRequest):
         )
 
 @app.post("/travel_plan")
-async def travel_plan(request: TravelPlanRequest):
+@limiter.limit(settings.rate_limit_default)
+async def travel_plan(request: Request, request_body: TravelPlanRequest, api_key: str = Depends(verify_api_key)):
     """
     Generate a travel plan based on destination description.
     
@@ -144,10 +242,10 @@ async def travel_plan(request: TravelPlanRequest):
     """
     try:
         # Validate prompt
-        validate_prompt(request.prompt)
+        validate_prompt(request_body.prompt)
         
         # Generate travel plan (this is a sync method, no need to await)
-        result = service.generate_travel_plan(request.prompt)
+        result = service.generate_travel_plan(request_body.prompt)
         
         return {"result": result}
         
@@ -161,7 +259,8 @@ async def travel_plan(request: TravelPlanRequest):
         )
 
 @app.post("/multimodelchat")
-async def multimodelchat(request: ModelSelectionRequest):
+@limiter.limit(settings.rate_limit_default)
+async def multimodelchat(request: Request, request_body: ModelSelectionRequest, api_key: str = Depends(verify_api_key)):
     """
     Generate content using a specific AI model.
     
@@ -170,10 +269,11 @@ async def multimodelchat(request: ModelSelectionRequest):
     """
     try:
         # Validate prompt
-        validate_prompt(request.prompt)
+        validate_prompt(request_body.prompt)
         
         # Generate content (this is a sync method, no need to await)
-        result = service.generate_with_selected_model(request.prompt, request.model)
+        result = service.generate_with_selected_model(request_body.prompt, request_body.model)
+        
         return {"result": result}
         
     except HTTPException:
@@ -192,6 +292,17 @@ async def health_check():
         status="ok",
         version=settings.api_version
     )
+
+@app.get("/readiness", response_model=HealthResponse)
+async def readiness_check():
+    """Readiness check endpoint for orchestrators."""
+    # Minimal readiness: config loaded and service constructible
+    status = "ok"
+    try:
+        _ = service
+    except Exception:
+        status = "degraded"
+    return HealthResponse(status=status, version=settings.api_version)
 
 @app.get("/", response_model=dict)
 async def read_root():

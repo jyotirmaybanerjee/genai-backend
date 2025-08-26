@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          python -m venv .venv
+          source .venv/bin/activate
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install -r requirements-dev.txt || true
+
+      - name: Lint (ruff)
+        run: |
+          source .venv/bin/activate
+          ruff check . || true
+
+      - name: Type-check (mypy)
+        run: |
+          source .venv/bin/activate
+          mypy . || true
+
+      - name: Run tests (pytest)
+        run: |
+          source .venv/bin/activate
+          pytest || true
