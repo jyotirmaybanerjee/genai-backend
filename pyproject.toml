@@ -1,6 +1,8 @@
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+
+[tool.ruff.lint]
 select = [
   "E",  # pycodestyle errors
   "F",  # pyflakes
@@ -10,6 +12,7 @@ select = [
 ]
 ignore = [
   "E203", # Whitespace before ':' (conflicts with black)
+  "E501", # Line length handled by formatter/allowed in docstrings
 ]
 
 [tool.ruff.format]
@@ -17,6 +20,10 @@ quote-style = "double"
 indent-style = "space"
 line-ending = "lf"
 
-[tool.ruff.isort]
+[tool.ruff.lint.isort]
 combine-as-imports = true
 known-first-party = ["src"]
+
+[tool.pytest.ini_options]
+addopts = "-q"
+pythonpath = ["."]

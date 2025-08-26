@@ -1,40 +1,56 @@
 import uuid
 from datetime import datetime
-from pydantic import BaseModel, Field
-from typing import List, Optional, Union
 from enum import Enum
+
+from pydantic import BaseModel, Field
+
 
 class ModelType(str, Enum):
     GEMINI = "gemini"
     MISTRAL = "mistral"
 
+
 class GenerateRequest(BaseModel):
     prompt: str = Field(..., min_length=1, max_length=1000, description="The prompt for generation")
-    images: Optional[List[bytes]] = Field(None, description="List of image bytes for multimodal generation")
+    images: list[bytes] | None = Field(
+        None, description="List of image bytes for multimodal generation"
+    )
+
 
 class GenerateResponse(BaseModel):
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()), description="Unique response identifier")
+    id: str = Field(
+        default_factory=lambda: str(uuid.uuid4()), description="Unique response identifier"
+    )
     result: str = Field(..., description="Generated content")
     model_used: str = Field(..., description="Model used for generation")
     timestamp: datetime = Field(default_factory=datetime.utcnow, description="Response timestamp")
 
+
 class RecipeRequest(BaseModel):
-    prompt: str = Field(..., min_length=1, max_length=500, description="Ingredients or recipe description")
+    prompt: str = Field(
+        ..., min_length=1, max_length=500, description="Ingredients or recipe description"
+    )
+
 
 class RecipeItem(BaseModel):
     id: str = Field(..., description="Unique recipe identifier")
     name: str = Field(..., description="Recipe name")
     image_search_term: str = Field(..., description="Search term for recipe image")
-    ingredients: List[str] = Field(..., description="List of ingredients")
+    ingredients: list[str] = Field(..., description="List of ingredients")
     instructions: str = Field(..., description="Cooking instructions")
-    image: Optional[str] = Field(None, description="Image URL")
+    image: str | None = Field(None, description="Image URL")
+
 
 class RecipeResponse(BaseModel):
     type: str = Field(default="recipe_response", description="Response type")
-    recipes: List[RecipeItem] = Field(..., description="List of recipes")
+    recipes: list[RecipeItem] = Field(..., description="List of recipes")
+
 
 class TravelPlanRequest(BaseModel):
-    prompt: str = Field(..., min_length=1, max_length=500, description="Travel destination or plan description")
+    prompt: str = Field(
+        ..., min_length=1, max_length=500, description="Travel destination or plan description"
+    )
+
 
 class TravelActivity(BaseModel):
     id: int = Field(..., description="Activity identifier")
@@ -49,13 +65,16 @@ class TravelActivity(BaseModel):
     phone: str = Field(..., description="Phone number")
     description: str = Field(..., description="Activity description")
 
+
 class ModelSelectionRequest(BaseModel):
     prompt: str = Field(..., min_length=1, max_length=1000, description="The prompt for generation")
     model: ModelType = Field(default=ModelType.GEMINI, description="AI model to use")
 
+
 class ErrorResponse(BaseModel):
     error: str = Field(..., description="Error message")
-    detail: Optional[str] = Field(None, description="Additional error details")
+    detail: str | None = Field(None, description="Additional error details")
+
 
 class HealthResponse(BaseModel):
     status: str = Field(default="ok", description="Service status")

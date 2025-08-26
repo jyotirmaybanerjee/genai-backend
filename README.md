@@ -14,6 +14,7 @@ A modern, optimized backend service for AI-powered content generation using Fast
 - **Error Handling**: Robust error handling and logging
 - **Configuration Management**: Environment-based configuration
 - **API Documentation**: Auto-generated OpenAPI/Swagger docs
+- **Production Hardening**: API key auth, rate limiting, metrics, sentry, gunicorn
 
 ## 🏗️ Architecture
 
@@ -33,197 +34,163 @@ src/
 
 ## 📋 Requirements
 
-- Python 3.8+
-- FastAPI
-- Pydantic
-- Uvicorn
-- Requests
-- Python-dotenv
+- Python 3.12+
+- See `requirements.txt` (prod) and `requirements-dev.txt` (dev)
 
 ## 🛠️ Installation
 
-1. **Clone the repository**
+1. Clone the repository
    ```bash
    git clone <repository-url>
    cd genai-backend
    ```
 
-2. **Create a virtual environment**
+2. Create a virtual environment
    ```bash
-   python -m venv venv
-   source venv/bin/activate  # On Windows: venv\Scripts\activate
+   python -m venv .venv
+   source .venv/bin/activate  # On Windows: .venv\Scripts\activate
    ```
 
-3. **Install dependencies**
-   ```bash
-   pip install -r requirements.txt
-   ```
+3. Install dependencies
+   - Development (includes linting/type-check/testing):
+     ```bash
+     pip install -r requirements-dev.txt
+     ```
+   - Production (runtime only):
+     ```bash
+     pip install -r requirements.txt
+     ```
 
-4. **Set up environment variables**
+4. Set up environment variables
    ```bash
    cp .env.example .env
-   # Edit .env with your API keys
+   # Edit .env with your API keys and settings
    ```
 
-## ⚙️ Configuration
-
-Create a `.env` file with the following variables:
+## ⚙️ Configuration (.env)
 
 ```env
-# AI Model API Keys
-GOOGLE_API_KEY=your_gemini_api_key
-MISTRAL_API_KEY=your_mistral_api_key
+# Environment
+ENVIRONMENT=development   # development|staging|production
+LOG_LEVEL=INFO
 
-# External Services
+# CORS
+CORS_ORIGINS=http://localhost:3000
+
+# API keys (protects write/expensive endpoints)
+API_KEYS=dev-key-1,dev-key-2
+API_KEY_HEADER_NAME=x-api-key
+
+# AI Model API Keys
+GEMINI_API_KEY=your_gemini_api_key
+MISTRAL_API_KEY=your_mistral_api_key
 UNSPLASH_API_KEY=your_unsplash_api_key
 
-# Application Settings
-LOG_LEVEL=INFO
-CORS_ORIGINS=http://localhost:3000,http://localhost:3001
-MAX_PROMPT_LENGTH=1000
-MAX_IMAGE_SIZE_MB=10
-REQUEST_TIMEOUT=30
+# Rate limiting
+RATE_LIMIT_DEFAULT=60/minute
+
+# Metrics
+ENABLE_METRICS=true
+PROTECT_METRICS=true
+METRICS_API_KEYS=metrics-key-1
+
+# Sentry (optional)
+SENTRY_DSN=
+SENTRY_TRACES_SAMPLE_RATE=0.0
+SENTRY_PROFILES_SAMPLE_RATE=0.0
 ```
 
-## 🚀 Running the Application
+## 🚀 Running
 
-### Development Server
+### Development server
 ```bash
-python run.py
+uvicorn src.api:app --host 0.0.0.0 --port 8000 --reload
 ```
 
-### Production Server
-```bash
-uvicorn src.api:app --host 0.0.0.0 --port 8000
-```
-
-### Debug
-```bash
-uvicorn src.api:app --reload --host 0.0.0.0 --port 8000 --log-level debug
-```
-
-### Using Docker
+### Production server (Docker)
 ```bash
 docker build -t autoai-backend .
-docker run -p 8000:8000 autoai-backend
+docker run -p 8000:8000 --env-file .env autoai-backend
 ```
+The container runs gunicorn + uvicorn workers by default.
 
 ## 📚 API Endpoints
 
-### 1. Generate Content
-```http
-POST /generate/
-Content-Type: multipart/form-data
+- POST `/generate/` (multipart/form-data): prompt + optional images
+- POST `/generate_recipe_with_image` (JSON): { "prompt": "..." }
+- POST `/travel_plan` (JSON): { "prompt": "..." }
+- POST `/multimodelchat` (JSON): { "prompt": "...", "model": "gemini|mistral" }
+- GET `/health` (public)
+- GET `/readiness` (public)
+- GET `/version` (public)
+- GET `/metrics` (protected if `PROTECT_METRICS=true`)
 
-prompt: "Your text prompt here"
-images: [optional image files]
+In production, docs and schema are protected:
+- GET `/docs` (requires `x-api-key`)
+- GET `/redoc` (requires `x-api-key`)
+- GET `/openapi.json` (requires `x-api-key`)
+
+### Auth
+Protected endpoints require header:
+```http
+x-api-key: <one of API_KEYS>
 ```
 
-### 2. Generate Recipe with Image
-```http
-POST /generate_recipe_with_image
-Content-Type: application/json
+## 📊 Observability
 
-{
-  "prompt": "chicken, rice, broccoli"
-}
-```
+- Metrics: Prometheus metrics exposed at `/metrics` (optionally protected).
+- Sentry: Initialize via `SENTRY_DSN` and sample rates.
+- Logs: Structured, level via `LOG_LEVEL`.
 
-### 3. Generate Travel Plan
-```http
-POST /travel_plan
-Content-Type: application/json
+## 🧯 Rate Limiting
 
-{
-  "prompt": "3 days in Paris"
-}
-```
+- Default limit from `RATE_LIMIT_DEFAULT` (e.g., `60/minute`).
+- Client key derived from remote address.
 
-### 4. Generate with Selected Model
-```http
-POST /generate_with_selected_model
-Content-Type: application/json
+## 🔒 Security
 
-{
-  "prompt": "Your prompt here",
-  "model": "gemini"  // or "mistral"
-}
-```
+- API key auth for non-read endpoints
+- CORS restricted via `CORS_ORIGINS`
+- Upload validation: type and size limits
+- Docs and schema require API key in production
 
-### 5. Health Check
-```http
-GET /health
-```
+## 🧪 Testing
 
-## 🔧 Development
-
-### Running Tests
 ```bash
-# Install test dependencies
-pip install pytest pytest-asyncio
-
-# Run tests
 pytest
 ```
 
-### Code Quality
+## 🧹 Linting & Type Checking
+
+- Ruff (lint) / Black (format) / Mypy (types)
 ```bash
-# Install linting tools
-pip install black isort flake8
-
-# Format code
-black src/
-isort src/
-
-# Lint code
-flake8 src/
+ruff check .
+black --check .
+mypy .
 ```
 
-### Adding New Endpoints
+### Pre-commit
+```bash
+pip install pre-commit
+pre-commit install
+pre-commit run -a
+```
 
-1. **Define the model** in `src/models.py`
-2. **Add business logic** in `src/service.py`
-3. **Create the endpoint** in `src/api.py`
-4. **Add validation** in `src/utils.py` if needed
+### Fix
+```bash
+ruff check . --fix && ruff format .
+```
 
-## 🚀 Performance Optimizations
+## 🏗️ CI
 
-- **Async Processing**: All endpoints use async/await for better performance
-- **Timeout Handling**: Configurable request timeouts prevent hanging requests
-- **Image Validation**: Efficient image processing with size and type validation
-- **Error Caching**: Intelligent error handling with proper HTTP status codes
-- **Logging**: Structured logging for better debugging and monitoring
+GitHub Actions workflow at `.github/workflows/ci.yml` runs lint, type-check, and tests on push/PR to `main`.
 
-## 🔒 Security Features
+## 🧭 Tips
 
-- **Input Validation**: Comprehensive request validation using Pydantic
-- **File Upload Security**: Image type and size validation
-- **CORS Configuration**: Configurable cross-origin resource sharing
-- **Error Sanitization**: Safe error messages without sensitive information
-- **Rate Limiting**: Built-in request timeout handling
-
-## 📊 Monitoring
-
-- **Health Checks**: `/health` endpoint for service monitoring
-- **Structured Logging**: JSON-formatted logs for easy parsing
-- **Error Tracking**: Comprehensive error logging and handling
-- **Performance Metrics**: Request timing and processing statistics
-
-## 🤝 Contributing
-
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Add tests if applicable
-5. Submit a pull request
+- Use `API_KEYS` to protect `/docs`, `/openapi.json`, and write endpoints in production.
+- Use `METRICS_API_KEYS` to separate credentials for `/metrics` if desired.
+- Prefer gunicorn (container) for prod, uvicorn for local dev.
 
 ## 📄 License
 
-This project is licensed under the MIT License - see the LICENSE file for details.
-
-## 🆘 Support
-
-For support and questions:
-- Create an issue in the repository
-- Check the API documentation at `/docs` when running the server
-- Review the example usage in `src/main.py`
+MIT
